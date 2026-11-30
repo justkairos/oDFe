@@ -504,6 +504,7 @@ qboolean CL_ValidPakSignature( const byte *data, int len );
 //
 
 extern cvar_t *con_scale;
+extern cvar_t *con_paste_newline;
 
 void Con_CheckResize( void );
 void Con_ResetFieldWidth( void );

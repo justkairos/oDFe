@@ -1277,6 +1277,7 @@ char	*Sys_ConsoleInput( void );
 void	NORETURN FORMAT_PRINTF(1, 2) QDECL Sys_Error( const char *error, ... );
 void	NORETURN Sys_Quit( void );
 char	*Sys_GetClipboardData( void );	// note that this isn't journaled...
+char	*Sys_GetClipboardText( qboolean lines );	// all lines of it, or the first one only
 void	Sys_SetClipboardData( const char *text );	// lines separated by \n
 void	Sys_SetClipboardBitmap( const byte *bitmap, int length );
 

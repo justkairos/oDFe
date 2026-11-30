@@ -110,6 +110,7 @@ cvar_t		*con_heightCtrl;
 cvar_t		*con_heightAlt;
 cvar_t		*con_timedisplay;
 cvar_t		*con_mouse;
+cvar_t		*con_paste_newline;
 static qboolean con_timedisplay_show = qfalse;
 
 static void Con_ClearSelection( void );
@@ -654,6 +655,12 @@ void Con_Init( void )
 	con_scale = Cvar_Get( "con_scale", "1", CVAR_ARCHIVE_ND );
 	Cvar_CheckRange( con_scale, "0.5", "8", CV_FLOAT );
 	Cvar_SetDescription( con_scale, "Console font size scale." );
+	con_paste_newline = Cvar_Get( "con_paste_newline", "0", CVAR_ARCHIVE_ND );
+	Cvar_CheckRange( con_paste_newline, "0", "1", CV_INTEGER );
+	Cvar_SetDescription( con_paste_newline, "Pasting text of several lines into the console:\n"
+		" 0 - only the first line is pasted\n"
+		" 1 - every line is pasted and entered, as if Enter was pressed after each; "
+		"a last line that does not end with a line break is left in the input line" );
 	con_mouse = Cvar_Get( "con_mouse", "1", CVAR_ARCHIVE_ND );
 	Cvar_CheckRange( con_mouse, "0", "2", CV_INTEGER );
 	Cvar_SetDescription( con_mouse, "Mouse in the console: drag with mouse1 to select text, double click for a word, "

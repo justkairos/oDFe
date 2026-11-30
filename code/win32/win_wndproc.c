@@ -1047,10 +1047,12 @@ void GLW_HideFullscreenWindow( void ) {
 
 /*
 ================
-Sys_GetClipboardData
+Sys_GetClipboardText
+
+All of the clipboard's text if lines is set, otherwise its first line only
 ================
 */
-char *Sys_GetClipboardData( void ) {
+char *Sys_GetClipboardText( qboolean lines ) {
 	char *data = NULL;
 	char *cliptext;
 
@@ -1066,12 +1068,25 @@ char *Sys_GetClipboardData( void ) {
 				Q_strncpyz( data, cliptext, size );
 				GlobalUnlock( hClipboardData );
 				
-				strtok( data, "\n\r\b" );
+				if ( !lines )
+					strtok( data, "\n\r\b" );
 			}
 		}
 		CloseClipboard();
 	}
 	return data;
+}
+
+
+/*
+================
+Sys_GetClipboardData
+
+The first line of the clipboard
+================
+*/
+char *Sys_GetClipboardData( void ) {
+	return Sys_GetClipboardText( qfalse );
 }
 
 

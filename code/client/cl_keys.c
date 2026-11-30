@@ -34,6 +34,7 @@ qboolean	chat_team;
 int			chat_playerNum;
 
 static void Field_CharEvent( field_t *edit, int ch );
+static void Console_PasteLines( void );
 
 /*
 =============================================================================
@@ -171,6 +172,11 @@ Field_Paste
 static void Field_Paste( field_t *edit ) {
 	char	*cbd;
 	int		pasteLen, i;
+
+	if ( edit == &g_consoleField && con_paste_newline && con_paste_newline->integer ) {
+		Console_PasteLines();
+		return;
+	}
 
 	cbd = Sys_GetClipboardData();
 
@@ -377,6 +383,103 @@ CONSOLE LINE EDITING
 
 /*
 ====================
+Console_Submit
+
+Enters the console's input line: a command, or a chat message.
+Ctrl and Shift choose who a chat message is for, when modifiers is set.
+Returns qfalse if the line was empty.
+====================
+*/
+static qboolean Console_Submit( qboolean modifiers ) {
+	// if not in the game explicitly prepend a slash if needed
+	if ( cls.state != CA_ACTIVE
+		&& g_consoleField.buffer[0] != '\0'
+		&& g_consoleField.buffer[0] != '\\'
+		&& g_consoleField.buffer[0] != '/' ) {
+		char	temp[MAX_EDIT_LINE-1];
+
+		Q_strncpyz( temp, g_consoleField.buffer, sizeof( temp ) );
+		Com_sprintf( g_consoleField.buffer, sizeof( g_consoleField.buffer ), "\\%s", temp );
+		g_consoleField.cursor++;
+	}
+
+	// leading slash is an explicit command
+	if ( g_consoleField.buffer[0] == '\\' || g_consoleField.buffer[0] == '/' ) {
+		Com_Printf( "]\\%s\n", g_consoleField.buffer+1 );
+		Cbuf_AddText( g_consoleField.buffer+1 );	// valid command
+		Cbuf_AddText( "\n" );
+	} else {
+		// other text will be chat messages
+		if ( !g_consoleField.buffer[0] ) {
+			Com_Printf( "]\n" );
+			return qfalse;	// empty lines just scroll the console without adding to history
+		} else if ( modifiers && keys[K_CTRL].down && keys[K_SHIFT].down ) {
+			Cbuf_AddText( "cmd tell " );
+			Cbuf_AddText( Cvar_VariableString("df_mp_TrackPlayerNum") ); // this is useful because chs info 192 displays the name of the player with that id
+			Cbuf_AddText( " " );
+			Cbuf_AddText( g_consoleField.buffer );
+			Cbuf_AddText( "\n" );
+		} else if ( modifiers && keys[K_CTRL].down ) {
+			Cbuf_AddText( "cmd say_team " );
+			Cbuf_AddText( g_consoleField.buffer );
+			Cbuf_AddText( "\n" );
+		} else {
+			Cbuf_AddText( "cmd say " );
+			Cbuf_AddText( g_consoleField.buffer );
+			Cbuf_AddText( "\n" );
+		}
+	}
+
+	// copy line to history buffer
+	Con_SaveField( &g_consoleField );
+
+	Field_Clear( &g_consoleField );
+	Con_ResetFieldWidth();
+	return qtrue;
+}
+
+
+/*
+====================
+Console_PasteLines
+
+Pastes all lines of the clipboard, and enters each one that ends with a line break (con_paste_newline)
+====================
+*/
+static void Console_PasteLines( void ) {
+	qboolean entered = qfalse;
+	char *cbd, *c;
+
+	cbd = Sys_GetClipboardText( qtrue );
+	if ( !cbd ) {
+		return;
+	}
+
+	for ( c = cbd; *c != '\0'; c++ ) {
+		if ( *c == '\n' || ( *c == '\r' && c[1] != '\n' ) ) {
+			// nothing is entered for an empty line, and Ctrl is down for Ctrl+V: it is not meant for the chat
+			if ( g_consoleField.buffer[0] != '\0' ) {
+				Console_Submit( qfalse );
+				entered = qtrue;
+			}
+		} else if ( *c == '\t' ) {
+			Field_CharEvent( &g_consoleField, ' ' );
+		} else if ( (unsigned char)*c >= ' ' ) {
+			// send as if typed, so insert / overstrike works properly
+			Field_CharEvent( &g_consoleField, *c );
+		}
+	}
+
+	Z_Free( cbd );
+
+	if ( entered && cls.state == CA_DISCONNECTED ) {
+		SCR_UpdateScreen();	// force an update, because the commands may take some time
+	}
+}
+
+
+/*
+====================
 Console_Key
 
 Handles history and console scrollback
@@ -414,50 +517,8 @@ static void Console_Key( int key ) {
 
 	// enter finishes the line
 	if ( key == K_ENTER || key == K_KP_ENTER ) {
-		// if not in the game explicitly prepend a slash if needed
-		if ( cls.state != CA_ACTIVE
-			&& g_consoleField.buffer[0] != '\0'
-			&& g_consoleField.buffer[0] != '\\'
-			&& g_consoleField.buffer[0] != '/' ) {
-			char	temp[MAX_EDIT_LINE-1];
-
-			Q_strncpyz( temp, g_consoleField.buffer, sizeof( temp ) );
-			Com_sprintf( g_consoleField.buffer, sizeof( g_consoleField.buffer ), "\\%s", temp );
-			g_consoleField.cursor++;
-		}
-
-		// leading slash is an explicit command
-		if ( g_consoleField.buffer[0] == '\\' || g_consoleField.buffer[0] == '/' ) {
-			Com_Printf( "]\\%s\n", g_consoleField.buffer+1 );
-			Cbuf_AddText( g_consoleField.buffer+1 );	// valid command
-			Cbuf_AddText( "\n" );
-		} else {
-			// other text will be chat messages
-			if ( !g_consoleField.buffer[0] ) {
-				Com_Printf( "]\n" );
-				return;	// empty lines just scroll the console without adding to history
-			} else if ( keys[K_CTRL].down && keys[K_SHIFT].down ) {
-				Cbuf_AddText( "cmd tell " );
-				Cbuf_AddText( Cvar_VariableString("df_mp_TrackPlayerNum") ); // this is useful because chs info 192 displays the name of the player with that id
-				Cbuf_AddText( " " );
-				Cbuf_AddText( g_consoleField.buffer );
-				Cbuf_AddText( "\n" );
-			} else if ( keys[K_CTRL].down ) {
-				Cbuf_AddText( "cmd say_team " );
-				Cbuf_AddText( g_consoleField.buffer );
-				Cbuf_AddText( "\n" );
-			} else {
-				Cbuf_AddText( "cmd say " );
-				Cbuf_AddText( g_consoleField.buffer );
-				Cbuf_AddText( "\n" );
-			}
-		}
-
-		// copy line to history buffer
-		Con_SaveField( &g_consoleField );
-
-		Field_Clear( &g_consoleField );
-		Con_ResetFieldWidth();
+		if ( !Console_Submit( qtrue ) )
+			return;
 
 		if ( cls.state == CA_DISCONNECTED ) {
 			SCR_UpdateScreen ();	// force an update, because the command

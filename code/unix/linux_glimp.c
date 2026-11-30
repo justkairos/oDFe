@@ -2117,9 +2117,24 @@ void IN_Frame( void )
 /*
 =================
 Sys_GetClipboardData
+
+The first line of the clipboard
 =================
 */
 char *Sys_GetClipboardData( void )
+{
+	return Sys_GetClipboardText( qfalse );
+}
+
+
+/*
+=================
+Sys_GetClipboardText
+
+All of the clipboard's text if lines is set, otherwise its first line only
+=================
+*/
+char *Sys_GetClipboardText( qboolean lines )
 {
 	const Atom xtarget = XInternAtom( dpy, "UTF8_STRING", 0 );
 	unsigned long nitems, rem;
@@ -2139,7 +2154,8 @@ char *Sys_GetClipboardData( void )
 				if ( nitems > 0 ) {
 					buf = Z_Malloc( nitems + 1 );
 					Q_strncpyz( buf, (char*)data, nitems + 1 );
-					strtok( buf, "\n\r\b" );
+					if ( !lines )
+						strtok( buf, "\n\r\b" );
 					return buf;
 				}
 			} else {

@@ -822,10 +822,12 @@ void GLW_HideFullscreenWindow( void ) {
 
 /*
 ===============
-Sys_GetClipboardData
+Sys_GetClipboardText
+
+All of the clipboard's text if lines is set, otherwise its first line only
 ===============
 */
-char *Sys_GetClipboardData( void )
+char *Sys_GetClipboardText( qboolean lines )
 {
 #ifdef DEDICATED
 	return NULL;
@@ -841,12 +843,25 @@ char *Sys_GetClipboardData( void )
 			Q_strncpyz( data, cliptext, bufsize );
 
 			// find first listed char and set to '\0'
-			strtok( data, "\n\r\b" );
+			if ( !lines )
+				strtok( data, "\n\r\b" );
 		}
 		SDL_free( cliptext );
 	}
 	return data;
 #endif
+}
+
+
+/*
+================
+Sys_GetClipboardData
+
+The first line of the clipboard
+================
+*/
+char *Sys_GetClipboardData( void ) {
+	return Sys_GetClipboardText( qfalse );
 }
 
 
