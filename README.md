@@ -23,6 +23,7 @@ Go to [Releases](../../releases) section to download latest binaries for your pl
 * non-intrusive support for SDL2 backend (video, audio, input), selectable at compile time
 * **\con_mouse** - mouse in the console: drag to select text, double click for a word, Ctrl+C or right click to copy
 * **\con_paste_newline** - `1` pastes every line of the clipboard into the console and enters each one, instead of the first line only
+* **\savevars &lt;name or pattern&gt; &lt;filename&gt;** - save the variables that match (`*` and `?` are wildcards) to a config file, e.g. `savevars mdd_snap* snapvars.cfg`
 * tons of bug fixes and other improvements
 
 ## Vulkan renderer

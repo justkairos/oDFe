@@ -1378,6 +1378,143 @@ void Cvar_WriteVariables( fileHandle_t f )
 
 /*
 ============
+Cvar_NameMatch
+
+Whole-name match without regard to case: * is any run of characters, ? is any one
+============
+*/
+static qboolean Cvar_NameMatch( const char *pattern, const char *name ) {
+	const char *star = NULL, *resume = NULL;
+
+	while ( *name != '\0' ) {
+		if ( *pattern == '*' ) {
+			star = pattern++;
+			resume = name;
+		} else if ( *pattern == '?' || ( *pattern != '\0' && tolower( (byte)*pattern ) == tolower( (byte)*name ) ) ) {
+			pattern++;
+			name++;
+		} else if ( star != NULL ) {
+			// let the last * take one more character
+			pattern = star + 1;
+			name = ++resume;
+		} else {
+			return qfalse;
+		}
+	}
+	while ( *pattern == '*' )
+		pattern++;
+
+	return *pattern == '\0' ? qtrue : qfalse;
+}
+
+
+/*
+============
+Cvar_SaveVars_f
+
+savevars <name or pattern> <filename>
+
+Writes the matching variables to a config file that sets them again when executed
+============
+*/
+static void Cvar_SaveVars_f( void ) {
+	char		filename[MAX_QPATH];
+	char		buffer[MAX_CMD_LINE];
+	const char	*match, *ext, *value;
+	fileHandle_t f;
+	cvar_t		*var;
+	int			len, pass, found, skipped;
+
+	if ( Cmd_Argc() != 3 ) {
+		Com_Printf( "Usage: savevars <name or pattern> <filename>\n"
+			"  * in the pattern matches any characters, ? matches one\n"
+			"Example: savevars mdd_snap* snapvars.cfg\n" );
+		return;
+	}
+
+	match = Cmd_Argv( 1 );
+
+	Q_strncpyz( filename, Cmd_Argv( 2 ), sizeof( filename ) );
+	COM_DefaultExtension( filename, sizeof( filename ), ".cfg" );
+
+	if ( !FS_AllowedExtension( filename, qfalse, &ext ) ) {
+		Com_Printf( "%s: Invalid filename extension: '%s'.\n", __func__, ext );
+		return;
+	}
+
+	// stay inside the game directory
+	if ( strstr( filename, ".." ) || strchr( filename, ':' ) || filename[0] == '/' || filename[0] == '\\' ) {
+		Com_Printf( "%s: Invalid filename: '%s'.\n", __func__, filename );
+		return;
+	}
+
+	// sort to get more predictable output
+	if ( cvar_sort ) {
+		cvar_sort = qfalse;
+		Cvar_Sort();
+	}
+
+	// count first, so nothing is written (and no file is replaced) when nothing matches
+	f = FS_INVALID_HANDLE;
+	found = skipped = 0;
+	for ( pass = 0; pass < 2; pass++ ) {
+		if ( pass == 1 ) {
+			if ( found == 0 ) {
+				break;
+			}
+			f = FS_FOpenFileWrite( filename );
+			if ( f == FS_INVALID_HANDLE ) {
+				Com_Printf( "Couldn't write %s.\n", filename );
+				return;
+			}
+			len = Com_sprintf( buffer, sizeof( buffer ), "// savevars %s" Q_NEWLINE, match );
+			FS_Write( buffer, len, f );
+		}
+		for ( var = cvar_vars; var; var = var->next ) {
+			if ( !var->name || Q_stricmp( var->name, "cl_cdkey" ) == 0 )
+				continue;
+			if ( !Cvar_NameMatch( match, var->name ) )
+				continue;
+
+			// the latched value, even if it hasn't taken effect yet
+			value = var->latchedString ? var->latchedString : var->string;
+
+			// what a config file could not set again
+			if ( ( var->flags & ( CVAR_ROM | CVAR_INIT ) ) || strchr( value, '"' ) || strchr( value, '\n' ) || strchr( value, '\r' )
+				|| strlen( var->name ) + strlen( value ) + 10 > sizeof( buffer ) ) {
+				if ( pass == 0 ) {
+					skipped++;
+					Com_Printf( S_COLOR_YELLOW "  skipped %s (%s)\n", var->name,
+						( var->flags & ( CVAR_ROM | CVAR_INIT ) ) ? "read only" : "value can't be written" );
+				}
+				continue;
+			}
+
+			if ( pass == 0 ) {
+				found++;
+				continue;
+			}
+
+			len = Com_sprintf( buffer, sizeof( buffer ), "%s %s \"%s\"" Q_NEWLINE,
+				( var->flags & CVAR_ARCHIVE ) ? "seta" : "set", var->name, value );
+			FS_Write( buffer, len, f );
+			Com_Printf( "  %s = \"%s\"\n", var->name, value );
+		}
+	}
+
+	if ( f != FS_INVALID_HANDLE ) {
+		FS_FCloseFile( f );
+		Com_Printf( "%i variable%s saved to %s%s\n", found, found == 1 ? "" : "s", filename,
+			skipped ? va( ", %i skipped", skipped ) : "" );
+	} else {
+		Com_Printf( "No variables match %s%s, nothing was written.\n", match,
+			skipped ? " that can be saved" : "" );
+	}
+}
+
+
+/*
+============
 Cvar_List_f
 ============
 */
@@ -2133,6 +2270,8 @@ void Cvar_Init (void)
 	Cmd_AddCommand( "varfunc", Cvar_Func_f );
 
 	Cmd_AddCommand ("cvarlist", Cvar_List_f);
+	Cmd_AddCommand( "savevars", Cvar_SaveVars_f );
+	Cmd_SetCommandCompletionFunc( "savevars", Cvar_CompleteCvarName );
 	Cmd_AddCommand ("cvar_modified", Cvar_ListModified_f);
 	Cmd_AddCommand ("cvar_restart", Cvar_Restart_f);
 	Cmd_AddCommand ("cvar_trim", Cvar_Trim_f);
