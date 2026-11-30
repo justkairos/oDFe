@@ -891,7 +891,11 @@ LRESULT WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM  wParam, LPARAM lParam 
 		if ( Con_MouseActive() ) {
 			int key = 0;
 			qboolean down = qfalse;
-			Con_MouseSet( (short)LOWORD( lParam ), (short)HIWORD( lParam ) );
+			RECT rc;
+			if ( !GetClientRect( hWnd, &rc ) )
+				rc.right = rc.bottom = 0;
+			// size of the window's area, in the units the pointer is reported in
+			Con_MouseSet( (short)LOWORD( lParam ), (short)HIWORD( lParam ), rc.right, rc.bottom );
 			switch ( uMsg ) {
 				case WM_LBUTTONDOWN: key = K_MOUSE1; down = qtrue; break;
 				case WM_LBUTTONUP:   key = K_MOUSE1; break;

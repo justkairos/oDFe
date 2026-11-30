@@ -522,7 +522,7 @@ void Con_Close( void );
 // mouse in the console (con_mouse)
 qboolean Con_MouseActive( void );
 void Con_MouseMove( int dx, int dy );	// relative, while the mouse is grabbed
-void Con_MouseSet( int x, int y );		// position of the system pointer in the window, while it is not
+void Con_MouseSet( int x, int y, int width, int height );		// position of the system pointer in the window, while it is not
 qboolean Con_MouseDown( void );
 void Con_MouseUp( void );
 qboolean Con_HasSelection( void );

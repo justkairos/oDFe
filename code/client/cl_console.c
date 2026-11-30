@@ -1094,8 +1094,9 @@ void Con_MouseMove( int dx, int dy ) {
 	}
 	con.mouseDraw = qtrue;
 
-	con.mouseX += dx;
-	con.mouseY += dy;
+	// with supersampling what is rendered is larger than the window the mouse moves in
+	con.mouseX += dx * cls.con_factor;
+	con.mouseY += dy * cls.con_factor;
 	if ( con.mouseX < 0 )
 		con.mouseX = 0;
 	if ( con.mouseX > cls.glconfig.vidWidth - 1 )
@@ -1116,9 +1117,16 @@ Con_MouseSet
 Position of the system's pointer inside the window, while the mouse is not grabbed.
 ================
 */
-void Con_MouseSet( int x, int y ) {
-	con.mouseX = x;
-	con.mouseY = y;
+void Con_MouseSet( int x, int y, int width, int height ) {
+	// the window is not always as large as what is rendered (r_renderScale, r_renderWidth),
+	// and the console is laid out in rendered pixels
+	if ( width > 0 && height > 0 ) {
+		con.mouseX = ( x + 0.5f ) * cls.glconfig.vidWidth / width;
+		con.mouseY = ( y + 0.5f ) * cls.glconfig.vidHeight / height;
+	} else {
+		con.mouseX = x;
+		con.mouseY = y;
+	}
 	con.mouseMoved = qtrue;
 	con.mouseDraw = qfalse;
 
