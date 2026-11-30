@@ -852,6 +852,37 @@ char *Sys_GetClipboardData( void )
 
 /*
 ===============
+Sys_SetClipboardData
+
+Lines are separated by \n
+===============
+*/
+void Sys_SetClipboardData( const char *text )
+{
+#ifndef DEDICATED
+	// SDL wants UTF-8; the console's characters are single bytes
+	size_t len = strlen( text );
+	char *utf8 = Z_Malloc( len * 2 + 1 );
+	char *out = utf8;
+	const byte *c;
+
+	for ( c = (const byte *)text; *c; c++ ) {
+		if ( *c < 0x80 ) {
+			*out++ = *c;
+		} else {
+			*out++ = 0xC0 | ( *c >> 6 );
+			*out++ = 0x80 | ( *c & 0x3F );
+		}
+	}
+	*out = '\0';
+	SDL_SetClipboardText( utf8 );
+	Z_Free( utf8 );
+#endif
+}
+
+
+/*
+===============
 Sys_SetClipboardBitmap
 ===============
 */

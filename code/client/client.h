@@ -519,6 +519,16 @@ void Con_Top( void );
 void Con_Bottom( void );
 void Con_Close( void );
 
+// mouse in the console (con_mouse)
+qboolean Con_MouseActive( void );
+void Con_MouseMove( int dx, int dy );	// relative, while the mouse is grabbed
+void Con_MouseSet( int x, int y );		// position of the system pointer in the window, while it is not
+qboolean Con_MouseDown( void );
+void Con_MouseUp( void );
+qboolean Con_HasSelection( void );
+qboolean Con_CopySelection( void );
+void Con_Deselect( void );
+
 void CL_LoadConsoleHistory( void );
 void CL_SaveConsoleHistory( void );
 

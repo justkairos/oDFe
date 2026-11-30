@@ -372,7 +372,10 @@ void CL_MouseEvent( int dx, int dy /*, int time*/ ) {
 	static float mouseMenuBuffer[2] = {0, 0};
 	float mdx, mdy;
 
-	if ( Key_GetCatcher() & KEYCATCH_UI ) {
+	if ( Con_MouseActive() ) {
+		// the console is on top of everything else and takes the mouse like it takes the keys
+		Con_MouseMove( dx, dy );
+	} else if ( Key_GetCatcher() & KEYCATCH_UI ) {
 		mouseMenuBuffer[0] += m_menuSensitivity->value * dx;
 		mouseMenuBuffer[1] += m_menuSensitivity->value * dy;
 		mouseMenuBuffer[0] = modff(mouseMenuBuffer[0], &mdx);

@@ -383,6 +383,29 @@ Handles history and console scrollback
 ====================
 */
 static void Console_Key( int key ) {
+	// mouse: select with mouse1, copy with ctrl-c / ctrl-insert / mouse2, paste with mouse2 / mouse3
+	if ( Con_MouseActive() ) {
+		if ( key == K_MOUSE1 ) {
+			Con_MouseDown();
+			return;
+		}
+		if ( key == K_MOUSE2 ) {
+			if ( Con_CopySelection() ) {
+				Con_Deselect(); // shows that the click copied
+			} else {
+				Field_Paste( &g_consoleField );
+			}
+			return;
+		}
+		if ( key == K_MOUSE3 ) {
+			Field_Paste( &g_consoleField );
+			return;
+		}
+		if ( keys[K_CTRL].down && ( tolower( key ) == 'c' || key == K_INS || key == K_KP_INS ) && Con_CopySelection() ) {
+			return; // without a selection ctrl-c keeps its old meaning (clear the input line)
+		}
+	}
+
 	// ctrl-L clears screen
 	if ( key == 'l' && keys[K_CTRL].down ) {
 		Cbuf_AddText( "clear\n" );
@@ -693,6 +716,11 @@ static void CL_KeyUpEvent( int key, unsigned time )
 	// don't process key-up events for the console key
 	if ( key == K_CONSOLE || ( key == K_ESCAPE && keys[K_SHIFT].down ) ) {
 		return;
+	}
+
+	// ends a selection drag in the console, wherever the release goes otherwise
+	if ( key == K_MOUSE1 ) {
+		Con_MouseUp();
 	}
 
 	// hardcoded screenshot key

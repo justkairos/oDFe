@@ -21,6 +21,7 @@ Go to [Releases](../../releases) section to download latest binaries for your pl
 * raised filesystem limits (up to 20,000 maps can be handled in a single directory)
 * reworked Zone memory allocator, no more out-of-memory errors
 * non-intrusive support for SDL2 backend (video, audio, input), selectable at compile time
+* **\con_mouse** - mouse in the console: drag to select text, double click for a word, Ctrl+C or right click to copy
 * tons of bug fixes and other improvements
 
 ## Vulkan renderer

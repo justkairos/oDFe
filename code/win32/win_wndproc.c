@@ -886,6 +886,32 @@ LRESULT WINAPI MainWndProc( HWND hWnd, UINT uMsg, WPARAM  wParam, LPARAM lParam 
 			IN_Win32MouseEvent( mstate );
 			return 0;
 		}
+		// The mouse is released while the console is open on a desktop (IN_Frame), and the system's pointer
+		// is back: let the console have its position and its buttons (con_mouse).
+		if ( Con_MouseActive() ) {
+			int key = 0;
+			qboolean down = qfalse;
+			Con_MouseSet( (short)LOWORD( lParam ), (short)HIWORD( lParam ) );
+			switch ( uMsg ) {
+				case WM_LBUTTONDOWN: key = K_MOUSE1; down = qtrue; break;
+				case WM_LBUTTONUP:   key = K_MOUSE1; break;
+				case WM_RBUTTONDOWN: key = K_MOUSE2; down = qtrue; break;
+				case WM_RBUTTONUP:   key = K_MOUSE2; break;
+				case WM_MBUTTONDOWN: key = K_MOUSE3; down = qtrue; break;
+				case WM_MBUTTONUP:   key = K_MOUSE3; break;
+			}
+			if ( key ) {
+				// keep getting the mouse while a button is down, so a drag can leave the window
+				if ( key == K_MOUSE1 ) {
+					if ( down )
+						SetCapture( hWnd );
+					else if ( GetCapture() == hWnd )
+						ReleaseCapture();
+				}
+				Sys_QueEvent( g_wv.sysMsgTime, SE_KEY, key, down, 0, NULL );
+			}
+			return 0;
+		}
 		break;
 
 	case WM_INPUT:
@@ -1042,6 +1068,53 @@ char *Sys_GetClipboardData( void ) {
 		CloseClipboard();
 	}
 	return data;
+}
+
+
+/*
+================
+Sys_SetClipboardData
+
+Lines are separated by \n
+================
+*/
+void Sys_SetClipboardData( const char *text ) {
+	const char *c;
+	HGLOBAL hMem;
+	char *out;
+	size_t size = 1;
+
+	for ( c = text; *c; c++ ) {
+		size += *c == '\n' ? 2 : 1;
+	}
+
+	hMem = GlobalAlloc( GMEM_MOVEABLE, size );
+	if ( hMem == NULL ) {
+		return;
+	}
+	out = (char *)GlobalLock( hMem );
+	if ( out == NULL ) {
+		GlobalFree( hMem );
+		return;
+	}
+	for ( c = text; *c; c++ ) {
+		if ( *c == '\n' ) {
+			*out++ = '\r';
+		}
+		*out++ = *c;
+	}
+	*out = '\0';
+	GlobalUnlock( hMem );
+
+	if ( !OpenClipboard( g_wv.hWnd ) ) {
+		GlobalFree( hMem );
+		return;
+	}
+	EmptyClipboard();
+	if ( SetClipboardData( CF_TEXT, hMem ) == NULL ) {
+		GlobalFree( hMem ); // on success the system owns the memory
+	}
+	CloseClipboard();
 }
 
 

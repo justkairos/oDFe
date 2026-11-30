@@ -1252,6 +1252,11 @@ void HandleEvents( void )
 						break;
 					Com_QueueEvent( in_eventTime, SE_MOUSE, e.motion.xrel, e.motion.yrel, 0, NULL );
 				}
+				else if ( Con_MouseActive() )
+				{
+					// released while the console is open on a desktop: the system's pointer is the console's
+					Con_MouseSet( e.motion.x, e.motion.y );
+				}
 				break;
 
 			case SDL_MOUSEBUTTONDOWN:
@@ -1267,6 +1272,8 @@ void HandleEvents( void )
 						case SDL_BUTTON_X2:     b = K_MOUSE5;     break;
 						default:                b = K_AUX1 + ( e.button.button - SDL_BUTTON_X2 + 1 ) % 16; break;
 					}
+					if ( !mouseActive && Con_MouseActive() )
+						Con_MouseSet( e.button.x, e.button.y );
 					Com_QueueEvent( in_eventTime, SE_KEY, b,
 						( e.type == SDL_MOUSEBUTTONDOWN ? qtrue : qfalse ), 0, NULL );
 				}

@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 // console.c
 
 #include "client.h"
+#include "con_select.h"
 
 #define  DEFAULT_CONSOLE_WIDTH 78
 #define  MAX_CONSOLE_WIDTH 120
@@ -66,6 +67,27 @@ typedef struct {
 
 	char prefix[9];			// fixed width prefix, hh:mm:ss
 	char date[11];			// fixed width date, YYYY-MM-DD
+
+	// how each row of text[] came to be (CONWRAP_*), indexed like the rows: line % totallines
+	byte	wrap[CON_TEXTSIZE];
+	int		pendingWrap;	// for the row that con.newline will start
+	unsigned short used[CON_TEXTSIZE];	// cells printed to in each row, indexed the same way
+
+	// mouse (con_mouse)
+	float	mouseX, mouseY;	// in screen pixels
+	qboolean mouseDraw;		// the position comes from relative movement: there is no system cursor, draw one
+	qboolean mouseMoved;	// there is a position at all
+	int		textBaseY;		// screen y of the lowest row of text as last drawn...
+	int		textBaseLine;	// ...and which line that was
+
+	qboolean selecting;		// mouse1 is down
+	qboolean selected;		// selAnchor .. selCursor is a selection
+	conPos_t selAnchor;		// where the button went down
+	conPos_t selCursor;		// where the mouse is, or was when the button came up
+	qboolean selWords;		// started by a double click: extends by whole words
+	int		clickTime;		// cls.realtime of the last mouse1 press
+	conPos_t clickPos;
+	int		scrollTime;		// last automatic scroll while dragging past the edge
 } console_t;
 
 extern  qboolean    chat_team;
@@ -87,7 +109,10 @@ cvar_t		*con_heightShift;
 cvar_t		*con_heightCtrl;
 cvar_t		*con_heightAlt;
 cvar_t		*con_timedisplay;
+cvar_t		*con_mouse;
 static qboolean con_timedisplay_show = qfalse;
+
+static void Con_ClearSelection( void );
 
 int			g_console_field_width;
 
@@ -334,6 +359,10 @@ static void Con_Clear_f( void ) {
 	con.current = 0;
 	con.carriageReturn = qfalse;
 	con.newline = qtrue;
+	con.pendingWrap = CONWRAP_NONE;
+	Com_Memset( con.wrap, CONWRAP_NONE, sizeof( con.wrap ) );
+	Com_Memset( con.used, 0, sizeof( con.used ) );
+	Con_ClearSelection();
 
 	Con_Bottom();		// go to end
 }
@@ -522,6 +551,19 @@ void Con_CheckResize( void )
 		Con_ClearNotify();
 
 		con.current = numlines - 1;
+
+		// the rows were cut or padded to the new width: which of them continue which no longer holds,
+		// and a selection would point at other text
+		Com_Memset( con.wrap, CONWRAP_NONE, sizeof( con.wrap ) );
+		con.pendingWrap = CONWRAP_NONE;
+		// how far each row was printed is not carried over either: take it to its last non-blank cell
+		for ( i = 0; i < con.totallines; i++ ) {
+			src = &con.text[ i * con.linewidth ];
+			for ( j = con.linewidth; j > 0 && ( src[j - 1] & 0xff ) == ' '; j-- )
+				;
+			con.used[i] = j;
+		}
+		Con_ClearSelection();
 	}
 
 	con.display = con.current;
@@ -612,6 +654,13 @@ void Con_Init( void )
 	con_scale = Cvar_Get( "con_scale", "1", CVAR_ARCHIVE_ND );
 	Cvar_CheckRange( con_scale, "0.5", "8", CV_FLOAT );
 	Cvar_SetDescription( con_scale, "Console font size scale." );
+	con_mouse = Cvar_Get( "con_mouse", "1", CVAR_ARCHIVE_ND );
+	Cvar_CheckRange( con_mouse, "0", "2", CV_INTEGER );
+	Cvar_SetDescription( con_mouse, "Mouse in the console: drag with mouse1 to select text, double click for a word, "
+		"Ctrl+C or mouse2 to copy the selection, mouse2 without a selection or mouse3 to paste.\n"
+		" 0 - off\n"
+		" 1 - on\n"
+		" 2 - on, and a selection is copied as soon as the button is released" );
 
 	Field_Clear( &g_consoleField );
 	Con_ResetFieldWidth();
@@ -719,11 +768,15 @@ static void Con_NewLine( void )
 		con.display++;
 	con.current++;
 
+	con.wrap[ con.current % con.totallines ] = con.pendingWrap;
+	con.pendingWrap = CONWRAP_NONE;
+
 	Con_Prefix();
 
 	s = &con.text[ ( con.current % con.totallines ) * con.linewidth + con.x];
 	for ( i = con.x; i < con.linewidth ; i++ )
 		*s++ = (ColorIndex(COLOR_WHITE)<<8) | ' ';
+	con.used[ con.current % con.totallines ] = con.x;
 }
 
 
@@ -744,7 +797,7 @@ static void Con_CarriageReturn( void )
 Con_Linefeed
 ===============
 */
-static void Con_Linefeed( qboolean skipnotify )
+static void Con_Linefeed( qboolean skipnotify, int wrap )
 {
 	// mark time for transparent overlay
 	if ( con.current >= 0 )	{
@@ -759,6 +812,7 @@ static void Con_Linefeed( qboolean skipnotify )
 	} else {
 		con.newline = qtrue;
 	}
+	con.pendingWrap = wrap; // for the row that the next character will start
 	con.x = 0;
 
 	Con_Fixup();
@@ -843,14 +897,14 @@ void CL_ConsolePrint( const char *txt ) {
 		switch( c )
 		{
 		case '\n':
-			Con_Linefeed( skipnotify );
+			Con_Linefeed( skipnotify, CONWRAP_NONE );
 			break;
 		case '\r':
 			Con_CarriageReturn();
 			break;
 		default:
 			if ( con.x == con.linewidth ) {
-				Con_Linefeed( skipnotify );
+				Con_Linefeed( skipnotify, CONWRAP_HARD );
 			}
 
 			if ( con.newline ) {
@@ -870,7 +924,7 @@ void CL_ConsolePrint( const char *txt ) {
 
 				// word wrap
 				if ( con.x + l > con.linewidth && (con_timestamp && con_timestamp->integer ? sizeof(con.prefix) : 0) + l < con.linewidth ) {
-					Con_Linefeed( skipnotify );
+					Con_Linefeed( skipnotify, CONWRAP_WORD );
 					continue;
 				}
 			}
@@ -881,6 +935,8 @@ void CL_ConsolePrint( const char *txt ) {
 			y = con.current % con.totallines;
 			con.text[y * con.linewidth + con.x ] = (colorIndex << 8) | (c & 255);
 			con.x++;
+			if ( con.used[y] < con.x )
+				con.used[y] = con.x; // not smaller: a carriage return prints over the row again
 			--l;
 			break;
 		}
@@ -898,6 +954,332 @@ void CL_ConsolePrint( const char *txt ) {
 		} else {
 			con.times[ con.current % NUM_CON_TIMES ] = cls.realtime;
 		}
+	}
+}
+
+
+/*
+==============================================================================
+
+MOUSE AND SELECTION
+
+With con_mouse the console has a mouse pointer: drag with mouse1 to select text,
+double click to select a word, Ctrl+C or mouse2 to copy.
+
+The pointer's position comes from one of two places. While the mouse is grabbed
+(full screen on a single monitor) the system code reports movement, which
+CL_MouseEvent hands to Con_MouseMove, and the pointer is drawn here. While the
+console is open on a desktop the grab is released (IN_Frame); then the system's
+own pointer is used and the window code reports its position to Con_MouseSet.
+
+==============================================================================
+*/
+
+static void Con_ClearSelection( void ) {
+	con.selecting = qfalse;
+	con.selected = qfalse;
+}
+
+
+/*
+================
+Con_MouseActive
+
+Is the mouse the console's right now?
+================
+*/
+qboolean Con_MouseActive( void ) {
+	return con_mouse && con_mouse->integer && ( Key_GetCatcher() & KEYCATCH_CONSOLE ) && con.linewidth > 0;
+}
+
+
+/*
+================
+Con_MouseCell
+
+The text cell under the pointer, as the console was last drawn.
+Past the top or bottom of the text it is the first or last row shown.
+================
+*/
+static conPos_t Con_MouseCell( void ) {
+	conPos_t pos;
+	int rowsUp, top;
+
+	// rows are drawn upwards from textBaseY, each smallchar_height tall
+	if ( con.mouseY >= con.textBaseY ) {
+		rowsUp = 0;
+	} else {
+		rowsUp = ( con.textBaseY - (int)con.mouseY + smallchar_height - 1 ) / smallchar_height;
+	}
+	pos.line = con.textBaseLine - rowsUp;
+
+	// not above what is on screen, and not above what exists
+	top = con.textBaseLine - con.textBaseY / smallchar_height;
+	if ( top < con.current - con.totallines + 1 )
+		top = con.current - con.totallines + 1;
+	if ( top < 0 )
+		top = 0;
+	if ( pos.line < top )
+		pos.line = top;
+	if ( pos.line > con.textBaseLine )
+		pos.line = con.textBaseLine;
+
+	// cell x is drawn at xadjust + (x + 1) * smallchar_width
+	pos.col = (int)floor( ( con.mouseX - con.xadjust ) / smallchar_width ) - 1;
+	if ( pos.col < 0 )
+		pos.col = 0;
+	if ( pos.col > con.linewidth - 1 )
+		pos.col = con.linewidth - 1;
+
+	return pos;
+}
+
+
+/*
+================
+Con_SelectionRange
+
+The selection in reading order, widened to whole words after a double click.
+================
+*/
+static void Con_SelectionRange( conPos_t *start, conPos_t *end ) {
+	qboolean backwards = ConSel_Before( con.selCursor, con.selAnchor );
+
+	*start = backwards ? con.selCursor : con.selAnchor;
+	*end = backwards ? con.selAnchor : con.selCursor;
+
+	if ( con.selWords ) {
+		int first, last;
+		if ( ConSel_RowExists( start->line, con.current, con.totallines ) ) {
+			ConSel_Word( con.text, con.linewidth, con.totallines, *start, &first, &last );
+			start->col = first;
+		}
+		if ( ConSel_RowExists( end->line, con.current, con.totallines ) ) {
+			ConSel_Word( con.text, con.linewidth, con.totallines, *end, &first, &last );
+			end->col = last;
+		}
+	}
+}
+
+
+/*
+================
+Con_UpdateSelection
+
+While the button is down the selection ends where the pointer is.
+================
+*/
+static void Con_UpdateSelection( void ) {
+	if ( !con.selecting )
+		return;
+
+	con.selCursor = Con_MouseCell();
+	if ( con.selWords || con.selCursor.line != con.selAnchor.line || con.selCursor.col != con.selAnchor.col )
+		con.selected = qtrue; // a click that never leaves its cell selects nothing
+}
+
+
+/*
+================
+Con_MouseMove
+
+Relative movement, while the mouse is grabbed.
+================
+*/
+void Con_MouseMove( int dx, int dy ) {
+	if ( !con.mouseMoved ) {
+		con.mouseX = cls.glconfig.vidWidth * 0.5f;
+		con.mouseY = con.vislines * 0.5f;
+		con.mouseMoved = qtrue;
+	}
+	con.mouseDraw = qtrue;
+
+	con.mouseX += dx;
+	con.mouseY += dy;
+	if ( con.mouseX < 0 )
+		con.mouseX = 0;
+	if ( con.mouseX > cls.glconfig.vidWidth - 1 )
+		con.mouseX = cls.glconfig.vidWidth - 1;
+	if ( con.mouseY < 0 )
+		con.mouseY = 0;
+	if ( con.mouseY > cls.glconfig.vidHeight - 1 )
+		con.mouseY = cls.glconfig.vidHeight - 1;
+
+	Con_UpdateSelection();
+}
+
+
+/*
+================
+Con_MouseSet
+
+Position of the system's pointer inside the window, while the mouse is not grabbed.
+================
+*/
+void Con_MouseSet( int x, int y ) {
+	con.mouseX = x;
+	con.mouseY = y;
+	con.mouseMoved = qtrue;
+	con.mouseDraw = qfalse;
+
+	Con_UpdateSelection();
+}
+
+
+/*
+================
+Con_CopySelection
+
+Returns qfalse if there is nothing selected.
+================
+*/
+qboolean Con_CopySelection( void ) {
+	// one character per cell and one more per row
+	static char buf[ CON_TEXTSIZE * 2 ];
+	conPos_t start, end;
+
+	if ( !con.selected )
+		return qfalse;
+
+	Con_SelectionRange( &start, &end );
+	if ( ConSel_Extract( con.text, con.wrap, con.used, con.linewidth, con.totallines, con.current, start, end, buf, sizeof( buf ) ) <= 0 )
+		return qfalse;
+
+	Sys_SetClipboardData( buf );
+	return qtrue;
+}
+
+
+/*
+================
+Con_MouseDown
+
+mouse1 pressed in the console. Returns qfalse if the mouse is not the console's.
+================
+*/
+qboolean Con_MouseDown( void ) {
+	conPos_t pos;
+
+	if ( !Con_MouseActive() || !con.mouseMoved )
+		return qfalse;
+
+	pos = Con_MouseCell();
+
+	// a second press on the same cell soon after the first selects the word
+	con.selWords = cls.realtime - con.clickTime < 400 && pos.line == con.clickPos.line && pos.col == con.clickPos.col
+		&& !con.selWords;
+	con.clickTime = cls.realtime;
+	con.clickPos = pos;
+
+	con.selAnchor = pos;
+	con.selCursor = pos;
+	con.selecting = qtrue;
+	con.selected = con.selWords;
+	con.scrollTime = cls.realtime;
+
+	return qtrue;
+}
+
+
+/*
+================
+Con_MouseUp
+================
+*/
+void Con_MouseUp( void ) {
+	if ( !con.selecting )
+		return;
+
+	Con_UpdateSelection();
+	con.selecting = qfalse;
+
+	if ( con.selected && con_mouse && con_mouse->integer == 2 )
+		Con_CopySelection();
+}
+
+
+/*
+================
+Con_HasSelection
+================
+*/
+qboolean Con_HasSelection( void ) {
+	return con.selected;
+}
+
+
+/*
+================
+Con_Deselect
+================
+*/
+void Con_Deselect( void ) {
+	Con_ClearSelection();
+}
+
+
+/*
+================
+Con_DrawSelection
+
+Highlights the selected cells of one row; y is the row's screen position.
+Returns qtrue if it drew (and changed the colour).
+================
+*/
+static qboolean Con_DrawSelection( int line, int y ) {
+	static const vec4_t color = { 0.20f, 0.40f, 0.85f, 0.75f };
+	conPos_t start, end;
+	int c0, c1;
+
+	if ( !con.selected )
+		return qfalse;
+
+	Con_SelectionRange( &start, &end );
+	if ( line < start.line || line > end.line )
+		return qfalse;
+
+	c0 = line == start.line ? start.col : 0;
+	c1 = line == end.line ? end.col : con.linewidth - 1;
+	if ( c1 < c0 )
+		return qfalse;
+
+	re.SetColor( color );
+	re.DrawStretchPic( con.xadjust + ( c0 + 1 ) * smallchar_width, y, ( c1 - c0 + 1 ) * smallchar_width, smallchar_height,
+		0, 0, 1, 1, cls.whiteShader );
+	return qtrue;
+}
+
+
+/*
+================
+Con_DrawMouse
+
+An I-beam, for when there is no system pointer to show where the mouse is.
+================
+*/
+static void Con_DrawMouse( void ) {
+	static const vec4_t dark = { 0.0f, 0.0f, 0.0f, 1.0f };
+	static const vec4_t light = { 1.0f, 1.0f, 1.0f, 1.0f };
+	int pass, t, w, h, x, y;
+
+	if ( !Con_MouseActive() || !con.mouseDraw || !con.mouseMoved )
+		return;
+
+	t = smallchar_width / 6; // line thickness
+	if ( t < 1 )
+		t = 1;
+	w = smallchar_width;  // width of the two bars
+	h = smallchar_height; // height of the stem
+	x = (int)con.mouseX;
+	y = (int)con.mouseY - h / 2;
+
+	// drawn twice: a dark outline, then the shape itself
+	for ( pass = 0; pass < 2; pass++ ) {
+		int o = pass == 0 ? 1 : 0;
+		re.SetColor( pass == 0 ? dark : light );
+		re.DrawStretchPic( x - t / 2 - o, y - o, t + 2 * o, h + 2 * o, 0, 0, 1, 1, cls.whiteShader );
+		re.DrawStretchPic( x - w / 2 - o, y - o, w + 2 * o, t + 2 * o, 0, 0, 1, 1, cls.whiteShader );
+		re.DrawStretchPic( x - w / 2 - o, y + h - t - o, w + 2 * o, t + 2 * o, 0, 0, 1, 1, cls.whiteShader );
 	}
 }
 
@@ -1157,6 +1539,10 @@ static void Con_DrawSolidConsole( float frac ) {
 	currentColorIndex = ColorIndex( COLOR_WHITE );
 	re.SetColor( g_color_table[ currentColorIndex ] );
 
+	// for the mouse: where the text is on screen
+	con.textBaseY = y;
+	con.textBaseLine = row;
+
 	for ( i = 0 ; i < rows ; i++, y -= smallchar_height, row-- )
 	{
 		if ( row < 0 )
@@ -1168,6 +1554,10 @@ static void Con_DrawSolidConsole( float frac ) {
 		}
 
 		text = con.text + (row % con.totallines) * con.linewidth;
+
+		if ( Con_DrawSelection( row, y ) ) {
+			currentColorIndex = -1; // the colour was changed
+		}
 
 		for ( x = 0 ; x < con.linewidth ; x++ ) {
 			// skip rendering whitespace
@@ -1186,6 +1576,8 @@ static void Con_DrawSolidConsole( float frac ) {
 
 	// draw the input prompt, user text, and cursor if desired
 	Con_DrawInput();
+
+	Con_DrawMouse();
 
 	re.SetColor( NULL );
 }
@@ -1230,6 +1622,23 @@ Scroll it up or down
 */
 void Con_RunConsole( void )
 {
+	// dragging a selection past the top or bottom of the text scrolls it
+	if ( con.selecting ) {
+		if ( !Con_MouseActive() ) {
+			con.selecting = qfalse; // the console was closed with the button down
+		} else if ( cls.realtime - con.scrollTime >= 40 ) {
+			con.scrollTime = cls.realtime;
+			if ( con.mouseY < smallchar_height ) {
+				Con_PageUp( 1 );
+			} else if ( con.mouseY > con.textBaseY + smallchar_height ) {
+				Con_PageDown( 1 );
+			}
+			// textBaseLine is from the last draw; move it along so the selection follows at once
+			con.textBaseLine = con.display - ( con.display != con.current ? 1 : 0 );
+			Con_UpdateSelection();
+		}
+	}
+
 	// decide on the destination height of the console
 	if ( Key_GetCatcher( ) & KEYCATCH_CONSOLE )
 		con.finalFrac = con.userFrac;	// based on con_height* cvars, different with modifier keys
