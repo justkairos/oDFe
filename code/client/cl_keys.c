@@ -459,9 +459,16 @@ static void Console_PasteLines( void ) {
 		if ( *c == '\n' || ( *c == '\r' && c[1] != '\n' ) ) {
 			// nothing is entered for an empty line, and Ctrl is down for Ctrl+V: it is not meant for the chat
 			if ( g_consoleField.buffer[0] != '\0' ) {
+				// Tab first, as one would by hand: it puts the \ in front that makes the line a command
+				// and not a chat message
+				if ( g_consoleField.buffer[0] != '/' && g_consoleField.buffer[0] != '\\' ) {
+					Field_AutoComplete( &g_consoleField );
+				}
 				Console_Submit( qfalse );
 				entered = qtrue;
 			}
+		} else if ( ( *c == ' ' || *c == '\t' ) && g_consoleField.buffer[0] == '\0' ) {
+			// indentation: the / or \ of a line has to be its first character
 		} else if ( *c == '\t' ) {
 			Field_CharEvent( &g_consoleField, ' ' );
 		} else if ( (unsigned char)*c >= ' ' ) {

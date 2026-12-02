@@ -660,6 +660,7 @@ void Con_Init( void )
 	Cvar_SetDescription( con_paste_newline, "Pasting text of several lines into the console:\n"
 		" 0 - only the first line is pasted\n"
 		" 1 - every line is pasted and entered, as if Enter was pressed after each; "
+		"a line that does not start with / or \\ gets Tab pressed first, which makes it a command; "
 		"a last line that does not end with a line break is left in the input line" );
 	con_mouse = Cvar_Get( "con_mouse", "1", CVAR_ARCHIVE_ND );
 	Cvar_CheckRange( con_mouse, "0", "2", CV_INTEGER );
