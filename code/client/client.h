@@ -611,7 +611,8 @@ qboolean CL_VideoRecording( void );
 // cl_tc_vis.c
 //
 void tc_vis_init(void);
-void tc_vis_render(void);
+void tc_vis_render(const refdef_t *fd);
+void tc_vis_render_post(const refdef_t *fd);
 
 //
 // cl_jpeg.c

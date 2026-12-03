@@ -636,8 +636,9 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		re.AddAdditiveLightToScene( VMA(1), VMF(2), VMF(3), VMF(4), VMF(5) );
 		return 0;
 	case CG_R_RENDERSCENE:
-	    tc_vis_render();
+		tc_vis_render( VMA(1) );
 		re.RenderScene( VMA(1) );
+		tc_vis_render_post( VMA(1) );
 		return 0;
 	case CG_R_SETCOLOR:
 		re.SetColor( VMA(1) );
