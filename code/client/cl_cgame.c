@@ -369,6 +369,7 @@ static void CL_CM_LoadMap( const char *mapname ) {
 
 	CM_LoadMap( mapname, qtrue, &checksum );
 	tc_vis_init();
+	DemoLine_MapLoaded();
 }
 
 
@@ -637,6 +638,7 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 		return 0;
 	case CG_R_RENDERSCENE:
 		tc_vis_render( VMA(1) );
+		DemoLine_Render( VMA(1) );
 		re.RenderScene( VMA(1) );
 		tc_vis_render_post( VMA(1) );
 		return 0;

@@ -615,6 +615,14 @@ void tc_vis_render(const refdef_t *fd);
 void tc_vis_render_post(const refdef_t *fd);
 
 //
+// cl_demoline.c
+//
+void DemoLine_Init( void );
+void DemoLine_Shutdown( void );
+void DemoLine_MapLoaded( void );
+void DemoLine_Render( const refdef_t *fd );
+
+//
 // cl_jpeg.c
 //
 size_t	CL_SaveJPGToBuffer( byte *buffer, size_t bufSize, int quality, int image_width, int image_height, byte *image_buffer, int padding );
