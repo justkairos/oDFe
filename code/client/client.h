@@ -613,6 +613,8 @@ qboolean CL_VideoRecording( void );
 void tc_vis_init(void);
 void tc_vis_render(const refdef_t *fd);
 void tc_vis_render_post(const refdef_t *fd);
+void tc_vis_register(void);
+void tc_vis_unregister(void);
 
 //
 // cl_demoline.c
