@@ -108,7 +108,7 @@ void tc_vis_init(void) {
 	noimpact_draw = Cvar_Get("r_renderNoimpactSurfaces", "0", CVAR_ARCHIVE_ND);
 	Cvar_SetDescription(noimpact_draw, "Overlay solid brush faces whose shader has surfaceparm noimpact, the ones that swallow missiles without an explosion (purple). 2: the sky as well.");
 	timers_xray = Cvar_Get("r_renderTriggerBrushesXray", "0", CVAR_ARCHIVE_ND);
-	Cvar_SetDescription(timers_xray, "Draw the triggers that start (green) or stop (pink) the timer through walls, whether or not r_renderTriggerBrushes is on.");
+	Cvar_SetDescription(timers_xray, "Draw the triggers and buttons that start (green) or stop (pink) the timer through walls, whether or not r_renderTriggerBrushes is on.");
 
 	trigger_shader_setting = Cvar_Get("r_renderTriggerBrushesShader", "tcRenderShader", CVAR_ARCHIVE_ND);
 	clip_shader_setting = Cvar_Get("r_renderClipBrushesShader", "tcRenderShader", CVAR_ARCHIVE_ND);
@@ -337,7 +337,10 @@ static void add_triggers(void) {
 		const vec_t *color;
 		visBrushNode_t **head = &timer_head;
 
-		if (!Q_stristr(ent->classname, "trigger") || ent->model <= 0 || ent->model >= cm.numSubModels)
+		if (ent->model <= 0 || ent->model >= cm.numSubModels)
+			continue;
+		// triggers, and the buttons that start or stop the timer
+		if (!Q_stristr(ent->classname, "trigger") && !(ent->timer && !Q_stricmpn(ent->classname, "func_button", 11)))
 			continue;
 
 		if (ent->timer & TIMER_START)
